@@ -2,7 +2,7 @@
 
 A simple browser-based tool that compares transactions from two banks (or an internal ledger and a bank statement) and highlights what does not match.
 
-**Live demo:** file:///Users/apple/Documents/project.html
+**Live demo:** https://adityabhilwande07-ai.github.io/bank-reconciliation/
 > Everything runs locally in your browser. No data is uploaded and no internet connection is needed.
 
 ## The Problem
