@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bank Reconciliation Tool</title>
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--text:#1a2422;--muted:#5d6b68;--line:#d3dcda;--accent:#0f5c4d;--on-accent:#fff;
+--ok:#dcefe3;--warn:#fbefc5;--miss:#fbdcc8;--dup:#f5c9c0;--mix:#eeb3b3}
+@media(prefers-color-scheme:dark){:root{--bg:#101615;--card:#18201f;--text:#e5ecea;--muted:#93a3a0;--line:#2d3a38;--accent:#5fc4ad;--on-accent:#0b1412;
+--ok:#1b3a2b;--warn:#443a17;--miss:#4a2e1d;--dup:#512a25;--mix:#5a2323}}
+*{box-sizing:border-box}
+body{margin:0;padding:22px 16px 48px;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+.wrap{max-width:1040px;margin:0 auto}
+h1{font-size:24px;margin:0 0 4px;letter-spacing:-.01em}
+.sub{margin:0 0 18px;color:var(--muted);max-width:68ch}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+label{display:block;font-weight:600;margin-bottom:2px}
+.hint{display:block;color:var(--muted);font-size:13px;margin-bottom:8px}
+textarea{width:100%;height:200px;resize:vertical;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:9px}
+textarea:focus,button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.count{color:var(--muted);font-size:13px;margin-top:6px;min-height:20px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+button,select{font:inherit;padding:8px 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+#out{display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{border-radius:8px;padding:10px 12px;border:1px solid var(--line)}
+.stat b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat span{font-size:13px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.bar strong{font-variant-numeric:tabular-nums}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:collapse;width:100%;min-width:760px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-weight:600;background:var(--bg)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.ok{background:var(--ok)}.warn{background:var(--warn)}.miss{background:var(--miss)}.dup{background:var(--dup)}.mix{background:var(--mix)}
+.empty{padding:18px;color:var(--muted)}
+.rules{margin-top:18px;color:var(--muted);font-size:13px;max-width:80ch}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Bank Reconciliation Tool</h1>
+  <p class="sub">Compare the transactions of two banks and find what does not match. Everything runs on your computer. No internet is needed and no data is uploaded.</p>
+
+  <div class="grid">
+    <div class="card">
+      <label for="a">Bank A (internal records)</label>
+      <span class="hint">One transaction per line: ID, amount. You can also paste two columns straight from Excel.</span>
+      <textarea id="a" spellcheck="false" placeholder="TXN001, 5000&#10;TXN002, 12500.50"></textarea>
+      <div class="count" id="ca"></div>
+    </div>
+    <div class="card">
+      <label for="b">Bank B (external records)</label>
+      <span class="hint">Same format. Lines without a number, such as a header row, are ignored.</span>
+      <textarea id="b" spellcheck="false" placeholder="TXN001, 5000&#10;TXN002, 12500.50"></textarea>
+      <div class="count" id="cb"></div>
+    </div>
+  </div>
+
+  <div class="btns">
+    <button class="main" id="go">Compare banks</button>
+    <button id="sample">Load sample data</button>
+    <button id="clear">Clear</button>
+  </div>
+
+  <div id="out">
+    <div class="cards" id="cards"></div>
+    <div class="bar">
+      <div>Total discrepancy value: <strong id="total"></strong></div>
+      <div>
+        <select id="filter" aria-label="Filter results"></select>
+        <button id="csv">Download CSV</button>
+      </div>
+    </div>
+    <div class="tw" id="tbl"></div>
+    <p class="rules">How issues are decided: a transaction ID missing from one bank is a missing item. An ID that appears more than once in either bank is a duplicate. If the amounts differ, it is an amount mismatch (a duplicate with different amounts is flagged as both). Discrepancy value is gross: a missing item counts its full amount, a mismatch counts the absolute difference, and a duplicate counts the value of the extra copies.</p>
+  </div>
+</div>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+var r2 = function (x) { return Math.round(x * 100) / 100; };
+var money = function (x) { return "₹" + Number(x).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+
+var ISSUES = [
+  ["Matched", "ok"],
+  ["Amount Mismatch", "warn"],
+  ["Missing in Bank B", "miss"],
+  ["Missing in Bank A", "miss"],
+  ["Duplicate", "dup"],
+  ["Duplicate + Amt Mismatch", "mix"]
+];
+var cls = {}; ISSUES.forEach(function (i) { cls[i[0]] = i[1]; });
+
+var SAMPLE_A = [["TXN001",5000],["TXN002",12500.5],["TXN003",800],["TXN004",23000],["TXN005",4500],["TXN006",15000],["TXN007",990],["TXN008",7600],["TXN009",3200],["TXN010",18000],["TXN010",18000],["TXN012",1000],["TXN012",1000]];
+var SAMPLE_B = [["TXN001",5000],["TXN002",12500.5],["TXN003",850],["TXN004",23000],["TXN006",15000],["TXN007",990],["TXN007",990],["TXN008",7600],["TXN009",3200],["TXN010",18000],["TXN011",2500],["TXN012",900]];
+
+var last = [];
+
+function parse(text) {
+  var rows = [];
+  text.split(/\r?\n/).forEach(function (line) {
+    var p = line.split(/[\t,;]/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; });
+    if (p.length < 2) return;
+    var amt = parseFloat(p[1].replace(/[₹\s]/g, ""));
+    if (isNaN(amt)) return;
+    rows.push({ id: p[0].toUpperCase(), amt: amt });
+  });
+  return rows;
+}
+
+function group(rows) {
+  var m = new Map();
+  rows.forEach(function (r) {
+    var g = m.get(r.id);
+    if (!g) { g = { n: 0, first: r.amt, sum: 0 }; m.set(r.id, g); }
+    g.n++; g.sum += r.amt;
+  });
+  return m;
+}
+
+function compare(A, B) {
+  var ga = group(A), gb = group(B);
+  var ids = Array.from(new Set(Array.from(ga.keys()).concat(Array.from(gb.keys())))).sort();
+  return ids.map(function (id) {
+    var a = ga.get(id), b = gb.get(id);
+    var na = a ? a.n : 0, nb = b ? b.n : 0;
+    var diff = (a && b) ? r2(a.first - b.first) : null;
+    var issue, val;
+    if (nb === 0) { issue = "Missing in Bank B"; val = a.sum; }
+    else if (na === 0) { issue = "Missing in Bank A"; val = b.sum; }
+    else if (na > 1 || nb > 1) {
+      issue = diff !== 0 ? "Duplicate + Amt Mismatch" : "Duplicate";
+      val = Math.abs(diff) + (na - 1) * a.first + (nb - 1) * b.first;
+    }
+    else if (diff !== 0) { issue = "Amount Mismatch"; val = Math.abs(diff); }
+    else { issue = "Matched"; val = 0; }
+    return { id: id, na: na, nb: nb, aa: a ? a.first : null, ab: b ? b.first : null, diff: diff, issue: issue, val: r2(val) };
+  });
+}
+
+function showCounts() {
+  $("ca").textContent = parse($("a").value).length + " transactions read";
+  $("cb").textContent = parse($("b").value).length + " transactions read";
+}
+
+function render() {
+  var f = $("filter").value;
+  var rows = last.filter(function (r) {
+    if (f === "__exc") return r.issue !== "Matched";
+    if (f === "__all") return true;
+    return r.issue === f;
+  });
+  if (!rows.length) { $("tbl").innerHTML = '<div class="empty">No transactions in this view.</div>'; return; }
+  var cell = function (v) { return v === null ? "–" : money(v); };
+  var h = '<table><thead><tr><th>Transaction ID</th><th class="n">Count A</th><th class="n">Count B</th><th class="n">Amount A</th><th class="n">Amount B</th><th class="n">Difference (A − B)</th><th>Issue</th><th class="n">Discrepancy</th></tr></thead><tbody>';
+  rows.forEach(function (r) {
+    h += '<tr><td>' + esc(r.id) + '</td><td class="n">' + r.na + '</td><td class="n">' + r.nb + '</td><td class="n">' + cell(r.aa) + '</td><td class="n">' + cell(r.ab) + '</td><td class="n">' + cell(r.diff) + '</td><td class="' + cls[r.issue] + '">' + r.issue + '</td><td class="n">' + money(r.val) + '</td></tr>';
+  });
+  $("tbl").innerHTML = h + "</tbody></table>";
+}
+
+function run() {
+  var A = parse($("a").value), B = parse($("b").value);
+  if (!A.length && !B.length) { alert("Add some transactions first, or click Load sample data."); return; }
+  last = compare(A, B);
+  var counts = {}, total = 0;
+  ISSUES.forEach(function (i) { counts[i[0]] = 0; });
+  last.forEach(function (r) { counts[r.issue]++; total += r.val; });
+  $("cards").innerHTML = ISSUES.map(function (i) {
+    return '<div class="stat ' + i[1] + '"><b>' + counts[i[0]] + '</b><span>' + i[0] + '</span></div>';
+  }).join("");
+  $("total").textContent = money(r2(total));
+  var keep = $("filter").value || "__exc";
+  $("filter").innerHTML = '<option value="__exc">Exceptions only</option><option value="__all">All transactions</option>' +
+    ISSUES.map(function (i) { return '<option value="' + i[0] + '">' + i[0] + '</option>'; }).join("");
+  $("filter").value = keep;
+  $("out").style.display = "block";
+  render();
+  $("out").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function toText(rows) { return rows.map(function (r) { return r[0] + ", " + r[1]; }).join("\n"); }
+
+$("go").onclick = run;
+$("filter").onchange = render;
+$("a").oninput = showCounts;
+$("b").oninput = showCounts;
+$("sample").onclick = function () { $("a").value = toText(SAMPLE_A); $("b").value = toText(SAMPLE_B); showCounts(); run(); };
+$("clear").onclick = function () { $("a").value = ""; $("b").value = ""; $("out").style.display = "none"; last = []; showCounts(); };
+$("csv").onclick = function () {
+  var f = $("filter").value;
+  var rows = last.filter(function (r) { return f === "__exc" ? r.issue !== "Matched" : (f === "__all" ? true : r.issue === f); });
+  var lines = ["Transaction ID,Count A,Count B,Amount A,Amount B,Difference,Issue,Discrepancy"];
+  rows.forEach(function (r) {
+    lines.push([r.id, r.na, r.nb, r.aa === null ? "" : r.aa, r.ab === null ? "" : r.ab, r.diff === null ? "" : r.diff, r.issue, r.val].join(","));
+  });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = "reconciliation_results.csv";
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+};
+</script>
+</body>
+</html>
