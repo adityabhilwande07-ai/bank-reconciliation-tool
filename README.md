@@ -2,8 +2,7 @@
 
 A simple browser-based tool that compares transactions from two banks (or an internal ledger and a bank statement) and highlights what does not match.
 
-**Live demo:** https://YOUR-USERNAME.github.io/YOUR-REPO-NAME/
-
+**Live demo:** file:///Users/apple/Documents/project.html
 > Everything runs locally in your browser. No data is uploaded and no internet connection is needed.
 
 ## The Problem
